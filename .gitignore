@@ -39,6 +39,10 @@ cursor/
 *.swp
 *.swo
 
+# Markdown files (except README.md)
+*.md
+!README.md
+
 # Archives
 *.zip
 *.tar.gz
