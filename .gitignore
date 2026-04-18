@@ -42,3 +42,5 @@ cursor/
 *.zip
 *.tar.gz
 *.rar
+
+*.mdc
