@@ -1,108 +1,136 @@
-# Datathon 2026 — Sales Forecasting
-
-**Transforming Data into Business Solutions**
-
-Fashion e-commerce dataset (VinTelligence / VinUniversity Data Science & AI Club)
-
----
-
-## Competition Structure
-
-- **Part 1:** Multiple Choice Questions (10 questions, 20 pts)
-- **Part 2:** EDA & Data Visualization (60 pts)
-- **Part 3:** Sales Forecasting Model (20 pts)
+# VinDatathon 2026 — Time Series Forecasting Entry
 
 ## Project Structure
 
 ```
-datathon-2026/
+submission/
+├── README.md
+├── requirements.txt
+├── prepare_tableau_data.py       # Generates tableau_data/ CSVs from raw data
 ├── notebooks/
-│   ├── 01_data_audit.ipynb
-│   ├── 02_build_marts.ipynb
-│   ├── 03_mcq.ipynb
-│   ├── 04_eda.ipynb
-│   └── 05_forecasting.ipynb
+│   ├── 01_mcq_analysis.ipynb     # Part 1 — Business intelligence / MCQ answers
+│   ├── 03_tableau_data_prep.ipynb # Part 2 — Tableau dashboard data preparation
+│   ├── 04_forecasting.ipynb     # Part 3 — Time series forecasting (visualization)
+│   └── run_pipeline.py          # Part 3 — Full forecasting pipeline
+│       └── output/
+│           ├── features_train.csv   # Engineered training features (81 columns)
+│           ├── features_test.csv    # Engineered test features
+│           ├── submission.csv        # Final submission (Revenue & COGS, 548 rows)
+│           └── model_cache/         # Cached model predictions (.npz)
+├── tableau_data/                 # Pre-computed CSVs for Tableau dashboards (18 files)
+├── tableau_dashboard/           # Tableau packaged workbooks (.twbx) (5 files)
 ├── src/
-│   ├── config.py
-│   ├── preprocess.py
-│   ├── features.py
-│   ├── train.py
-│   └── predict.py
-├── outputs/
-│   ├── figures/
-│   ├── tables/
-│   └── submission.csv
-├── report/
-│   └── main.tex
-├── data_dictionary.md
-├── constraints_checklist.md
-├── freeze_dates.md
-└── requirements.txt
+│   └── config.py                # Shared configuration constants
+└── data/                       # Raw competition data (15 CSV files)
 ```
 
 ## Quick Start
 
 ### Step 1 — Create the environment
 
-**For Mac M1/M2/M3 (recommended):**
 ```bash
-conda env create -f environment_mac_m1.yml
-```
+# Create a new conda environment (recommended)
+conda create -n vin_forecast python=3.13 -y
 
-**For other systems:**
-```bash
-conda env create -f environment.yml
+# Or create from scratch with pip
+python3 -m venv vin_forecast_env
+source vin_forecast_env/bin/activate   # Linux/macOS
+# vin_forecast_env\Scripts\activate     # Windows
 ```
 
 ### Step 2 — Activate the environment
 
 ```bash
-conda activate sales_forecast
+conda activate vin_forecast
+# or: source vin_forecast_env/bin/activate
 ```
 
-### Step 3 — Install additional packages
+### Step 3 — Install all required packages
 
 ```bash
-pip install jupyterlab shap lightgbm
+pip install -r requirements.txt
 ```
 
-### Step 4 — Start Jupyter Lab
+### Step 4 — Verify the data is in place
+
+Make sure the `data/` folder contains all 15 raw CSV files provided by the competition.
 
 ```bash
-jupyter lab
+ls data/
+# customers.csv  geography.csv  inventory.csv  order_items.csv  orders.csv
+# payments.csv  products.csv  promotions.csv  returns.csv  reviews.csv
+# sales.csv  sample_submission.csv  shipments.csv  web_traffic.csv
 ```
 
-Open `http://localhost:8888` in your browser.
+### Step 5 — Generate Tableau data (optional — only if you want to re-run from scratch)
 
-### Step 5 — Run notebooks
+The `tableau_data/` folder is pre-computed. If you need to regenerate it:
 
-1. Open any notebook from the `notebooks/` folder in Jupyter Lab.
-2. **Kernel → Restart & Run All** to ensure a clean state.
-3. The first setup cell prints `Project root: .../Datathon` to confirm paths are resolved correctly.
+```bash
+python prepare_tableau_data.py
+```
 
-**Recommended notebook order:**
-1. `01_data_audit.ipynb` — audit raw data
-2. `02_build_marts.ipynb` — build analytical marts
-3. `03_mcq.ipynb` — multiple choice questions
-4. `04_eda.ipynb` — exploratory data analysis
-5. `05_forecasting.ipynb` — build and submit predictions
+This reads raw CSVs from `data/` and outputs 18 aggregate CSVs into `tableau_data/`.
 
-### VS Code — Select the Right Kernel
+### Step 6 — Run the forecasting pipeline
 
-If notebooks fail to run in VS Code, you may need to select the correct interpreter:
+```bash
+# Must be run from the root directory (same level as data/)
+python notebooks/run_pipeline.py
+```
 
-1. Open Command Palette: `Cmd + Shift + P`
-2. Type: **Python: Select Interpreter**
-3. Choose **Enter interpreter path...**
-4. Paste: `/opt/miniconda3/envs/sales_forecast/bin/python`
+Output is saved to `notebooks/output/submission.csv` (548 rows of daily Revenue and COGS predictions for 2023-01-01 to 2024-07-01).
 
-## Key Constraints
+---
 
-- No external data
-- No Revenue/COGS from `sales_test.csv` as features
-- Reproducible with `SEED = 42`
-- `submission.csv` must match `sample_submission.csv` row order exactly
+## Notebooks Overview
 
-## License
+| File | Part | Description |
+|---|---|---|
+| `01_mcq_analysis.ipynb` | Part 1 | Business intelligence analysis & MCQ answers with data visualizations |
+| `03_tableau_data_prep.ipynb` | Part 2 | Prepares 18 aggregate CSVs consumed by the Tableau dashboards |
+| `04_forecasting.ipynb` | Part 3 | Exploratory visualization of time series patterns before modeling |
+| `run_pipeline.py` | Part 3 | Full end-to-end forecasting pipeline — features → models → ensemble → submission |
 
-For competition use only.
+## Forecasting Pipeline Details
+
+The pipeline (`notebooks/run_pipeline.py`) produces the submission in 12 steps:
+
+1. **Load Data** — Training (2012–2022) and test (2023–07-01 to 2024-07-01) CSVs
+2. **Feature Engineering** — 81 calendar, holiday, Tet, promo, and Fourier features
+3. **Sample Weighting** — Era-based weighting (`high_era` scheme: 2014–2018 weight=1.0)
+4. **CV Folds** — Three temporal folds (A=2022, B=2021, C=rolling 12-month)
+5. **M1 — Ridge Regression** — Linear baseline on log-scale targets
+6. **M2 — LightGBM Base** — Gradient-boosted base model (3 weight schemes × 2 targets)
+7. **M3 — Prophet** — Facebook Prophet with multiplicative seasonality and promo regressors
+8. **Q-Specialists** — 8 LightGBM models (4 quarters × Revenue/COGS), each quarter-boosted
+9. **Extended Layered Ensemble**
+   - **IX.1** — Per-quarter blend fractions `[alpha_Q1..Q4]` (optimized on Fold A)
+   - **IX.2** — NNLS-optimized ensemble weights across LGB weight schemes
+10. **Full CV Evaluation** — MAE on all 3 folds
+11. **Post-Processing** — Margin sanity check (COGS/Revenue ratio by quarter)
+12. **Generate Submission** — `submission.csv`
+
+### Key hyperparameters (discovered / fixed)
+
+| Parameter | Value | Source |
+|---|---|---|
+| `alpha_Q` (per-quarter blend) | `[0.7, 0.7, 0.7, 0.3]` | Fold A coordinate descent |
+| `LGB_BLEND_MODE` | `nnls` | Fold A NNLS vs. high_era comparison |
+| `NNLS Revenue weights` | `high_era=0.175, t1718=0.825, up_HIGH=0.0` | Fold A NNLS |
+| `NNLS COGS weights` | `high_era=0.249, t1718=0.637, up_HIGH=0.113` | Fold A NNLS |
+| Calibration `CR` (Revenue) | `1.26` | LB tuning |
+| Calibration `CC` (COGS) | `1.32` | LB tuning |
+| Ridge `alpha` | `3.0` | Fixed |
+| LGB `num_leaves` | `63`, `learning_rate=0.03` | Fixed |
+
+## Tableau Dashboards
+
+Five packaged workbooks in `tableau_dashboard/`:
+
+| File | Topic |
+|---|---|
+| `D1_Revenue_Profitability.twbx` | Revenue trends, YoY growth, channel efficiency |
+| `D2_Customer_Segmentation_LatestVersion.twbx` | RFM segmentation, CLV, cohort retention |
+| `D3_Product_Analysis.twbx` | ABC classification, dead stock, inventory leakage |
+| `D4_Marketing.twbx` | Promo ROI matrix, borrowed demand, channel attribution |
