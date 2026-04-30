@@ -1,0 +1,42 @@
+# VinDatathon 2026 — Python dependencies
+# Install with: pip install -r requirements.txt
+#
+# IMPORTANT: These exact versions are tested and known to work together.
+# Prophet requires cmdstanpy and holidays as hidden dependencies.
+# cmdstanpy requires CmdStan to be installed separately (see below).
+
+# Core numerical stack
+numpy==2.4.4
+pandas==3.0.2
+scipy==1.17.1
+scikit-learn==1.8.0
+lightgbm==4.6.0
+
+# Forecasting
+prophet==1.3.0          # Requires: cmdstanpy, holidays, tqdm, importlib_resources
+cmdstanpy==1.3.0        # Python interface to CmdStan (part of prophet stack)
+holidays==0.95          # Holiday data for prophet (part of prophet stack)
+tqdm==4.67.3            # Progress bars (part of prophet stack)
+importlib-resources==7.1.0  # Resource loading (part of prophet stack)
+
+# Visualization (used in notebooks)
+matplotlib==3.10.9
+seaborn==0.13.2
+
+# =============================================================================
+# CmdStan Installation (required by prophet / cmdstanpy)
+# =============================================================================
+# CmdStan is the underlying C++ Bayesian inference engine used by Prophet.
+# It is NOT a Python package and must be installed separately:
+#
+#   python -c "import cmdstanpy; cmdstanpy.install_cmdstan(overwrite=True)"
+#
+# Alternatively via CLI:
+#   cmdstanpy install-cmdstan --overwrite
+#
+# On Apple Silicon Macs (M1/M2/M3), CmdStan compiles from source and may take
+# 5-15 minutes on first install.
+#
+# CmdStan itself does NOT need to be in requirements.txt since it is a
+# system-level tool managed by cmdstanpy.
+# =============================================================================

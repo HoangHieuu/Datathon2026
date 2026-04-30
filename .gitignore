@@ -46,3 +46,7 @@ cursor/
 *.mdc
 
 
+output/
+*.log
+__pycache__/
+*.pyc
