@@ -2,7 +2,6 @@
 Configuration for Datathon 2026 competition.
 All random operations must use SEED for reproducibility.
 """
-
 SEED = 42
 DATA_DIR = "data/"
 OUTPUT_DIR = "output/"
