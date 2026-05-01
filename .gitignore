@@ -64,3 +64,5 @@ tableau_data/
 *.rar
 
 tableau_dashboard/
+*.twbx
+
