@@ -125,10 +125,10 @@ stabilizes Fourier seasonality, Prophet supplies an independent trend/seasonal
 decomposition, and LightGBM models nonlinear calendar and promotion interactions
 under three era-weighting schemes.  Quarter-specialist LightGBM models receive a
 2$\times$ own-quarter weight and are blended by the test-date quarter.  Fold A
-(train through 2021, validate 2022) locks the final settings: squared-error
-\texttt{regression} objective, NNLS over the three LightGBM schemes,
-$\alpha_Q=(0.7,0.3,0.3,0.3)$, fixed family weights $(0.10,0.10,0.80)$, and
-calibration $CR=CC=1.075$.
+(train through 2021, validate 2022) locks the final settings: Huber
+\texttt{huber\_delta\_0.7} objective, \texttt{high\_era} LightGBM blend,
+$\alpha_Q=(0.7,0.6,0.7,0.3)$, fixed family weights $(0.10,0.10,0.80)$, and
+calibration $CR=CC=1.025$.
 
 \begin{table}[H]
   \caption{Locked configuration and validation summary.  MAE/RMSE are totals
@@ -140,12 +140,12 @@ calibration $CR=CC=1.075$.
     \toprule
     \textbf{Item} & \textbf{Value} \\
     \midrule
-    LGB objective / blend & \texttt{regression} / \texttt{nnls} \\
-    NNLS Rev / COGS weights & $(0.175,0.825,0.000)$ / $(0.249,0.637,0.113)$ \\
-    $\alpha_Q$ / calibration & $(0.7,0.3,0.3,0.3)$ / $CR=CC=1.075$ \\
-    Fold A total MAE / RMSE / $R^2$ & 1.007M / 0.980M / 0.805 \\
-    Fold C total MAE / RMSE / $R^2$ & 1.076M / 1.045M / 0.781 \\
-    Submission mean Rev / COGS & 3.519M / 3.119M per day \\
+    LGB objective / blend & \texttt{huber\_delta\_0.7} / \texttt{high\_era} \\
+    NNLS Rev / COGS candidates & $(0.000,0.827,0.173)$ / $(0.351,0.649,0.000)$ \\
+    $\alpha_Q$ / calibration & $(0.7,0.6,0.7,0.3)$ / $CR=CC=1.025$ \\
+    Fold A total MAE / RMSE / $R^2$ & 1.032M / 0.990M / 0.801 \\
+    Fold C total MAE / RMSE / $R^2$ & 1.081M / 1.054M / 0.777 \\
+    Submission mean Rev / COGS & 3.340M / 2.968M per day \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -195,9 +195,9 @@ Figure~\ref{fig:pipeline-diagram} shows the complete end-to-end pipeline archite
   \centering
   \includegraphics[width=0.98\linewidth]{Figures/sales_forecasting_pipeline_paper_flowchart.png}
   \caption{End-to-end Sales Forecasting Pipeline.  Fold A selects the
-    LightGBM objective, NNLS sample-weight blend, per-quarter specialist blend,
-    and calibration; the locked settings are then reused for Fold B/C reporting
-    and the final full-data retrain that produces \texttt{submission.csv}.}
+    LightGBM objective, sample-weight blend, per-quarter specialist blend, and
+    calibration; the locked settings are then reused for Fold B/C reporting and
+    the final full-data retrain that produces \texttt{submission.csv}.}
   \label{fig:pipeline-diagram}
 \end{figure}
 
@@ -507,10 +507,9 @@ Figure~\ref{fig:shap-dep-doy} shows day-of-year and day-of-month patterns.
 % ================================================================
 Table~\ref{tab:lgb-hyperparams} lists the selected LightGBM hyperparameters used
 for the corrected full-data retrain.  Huber is tested during Fold A objective
-selection, but the latest full pipeline run selects the squared-error
-\texttt{regression} objective before generating the final submission, so the
-submitted LightGBM base models and quarter specialists use that same locked
-objective.
+selection, and the latest full pipeline run selects \texttt{huber\_delta\_0.7}
+before generating the final submission, so the submitted LightGBM base models
+and quarter specialists use that same locked objective.
 Table~\ref{tab:sample-weights} describes the three sample-weighting schemes.
 
 \begin{table}[H]
@@ -522,7 +521,8 @@ Table~\ref{tab:sample-weights} describes the three sample-weighting schemes.
     \toprule
     \textbf{Parameter} & \textbf{Value} \\
     \midrule
-    Objective           & \texttt{regression} \\
+    Objective           & \texttt{huber} \\
+    Huber delta         & 0.7 \\
     Metric              & MAE \\
     Learning rate       & 0.03 \\
     Num leaves          & 63 \\
