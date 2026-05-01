@@ -733,39 +733,46 @@ best_alpha_Q = alpha_Q.tolist()
 print(f"\n  Best per-quarter alpha (Fold A): {best_alpha_Q}")
 
 # --------------------------------------------------------------------------
-# HUBER DELTA GRID SEARCH — find best delta on Fold A using composite score
+# OBJECTIVE GRID SEARCH — compare L2, L1, and Huber on Fold A.
 # --------------------------------------------------------------------------
 print("\n" + "=" * 60)
-print("HUBER DELTA GRID SEARCH (Fold A)")
+print("LIGHTGBM OBJECTIVE GRID SEARCH (Fold A)")
 print("=" * 60)
 
-DELTA_CANDIDATES = [0.5, 0.7, 1.0, 1.5, 2.0]
-delta_results = []
-
-for delta in DELTA_CANDIDATES:
+objective_candidates = [
+    {'label': 'regression', 'params': LGB_PARAMS.copy()},
+    {'label': 'regression_l1', 'params': {**LGB_PARAMS, 'objective': 'regression_l1'}},
+]
+for delta in [0.7, 1.0, 1.5]:
     params_trial = LGB_PARAMS_HUBER.copy()
     params_trial['alpha'] = delta
+    objective_candidates.append({'label': f'huber_delta_{delta}', 'params': params_trial})
 
-    nnls_pred_huber = {}
+objective_results = []
+
+for candidate in objective_candidates:
+    params_trial = candidate['params']
+
+    nnls_pred_candidate = {}
     for scheme in WEIGHT_SCHEMES:
         w = get_sample_weights(fold_train_dates_a, scheme=scheme)
         booster_r = train_lgb_two_stage(feat_tr_a, np.log(y_tr_r_a), w,
                                         lgb_params_override=params_trial)
         booster_c = train_lgb_two_stage(feat_tr_a, np.log(y_tr_c_a), w,
                                         lgb_params_override=params_trial)
-        nnls_pred_huber[scheme] = {
+        nnls_pred_candidate[scheme] = {
             'rev': np.exp(booster_r.predict(X_va_a)),
             'cog': np.exp(booster_c.predict(X_va_a)),
         }
 
-    A_huber_rev = np.column_stack([nnls_pred_huber[s]['rev'] for s in WEIGHT_SCHEMES])
-    A_huber_cog = np.column_stack([nnls_pred_huber[s]['cog'] for s in WEIGHT_SCHEMES])
-    w_huber_rev, _ = nnls(A_huber_rev, y_va_r_a)
-    w_huber_cog, _ = nnls(A_huber_cog, y_va_c_a)
-    w_huber_rev_norm = w_huber_rev / w_huber_rev.sum()
-    w_huber_cog_norm = w_huber_cog / w_huber_cog.sum()
-    p_huber_r = A_huber_rev @ w_huber_rev_norm
-    p_huber_c = A_huber_cog @ w_huber_cog_norm
+    A_candidate_rev = np.column_stack([nnls_pred_candidate[s]['rev'] for s in WEIGHT_SCHEMES])
+    A_candidate_cog = np.column_stack([nnls_pred_candidate[s]['cog'] for s in WEIGHT_SCHEMES])
+    w_candidate_rev, _ = nnls(A_candidate_rev, y_va_r_a)
+    w_candidate_cog, _ = nnls(A_candidate_cog, y_va_c_a)
+    w_candidate_rev_norm = w_candidate_rev / w_candidate_rev.sum()
+    w_candidate_cog_norm = w_candidate_cog / w_candidate_cog.sum()
+    p_candidate_r = A_candidate_rev @ w_candidate_rev_norm
+    p_candidate_c = A_candidate_cog @ w_candidate_cog_norm
 
     spec_r = np.zeros(n_val_a)
     spec_c = np.zeros(n_val_a)
@@ -781,26 +788,28 @@ for delta in DELTA_CANDIDATES:
         spec_r[tq_idx] = np.exp(lgb_sq_r.predict(X_va_a[tq_idx]))
         spec_c[tq_idx] = np.exp(lgb_sq_c.predict(X_va_a[tq_idx]))
 
-    fold_preds_huber = {
+    fold_preds_candidate = {
         'ridge_rev': fold_preds['ridge_rev'], 'ridge_cog': fold_preds['ridge_cog'],
         'prophet_rev': fold_preds['prophet_rev'], 'prophet_cog': fold_preds['prophet_cog'],
-        'lgb_rev': p_huber_r, 'lgb_cog': p_huber_c,
+        'lgb_rev': p_candidate_r, 'lgb_cog': p_candidate_c,
         'spec_rev': spec_r, 'spec_cog': spec_c,
     }
 
-    m = compute_blend_metrics(fold_preds_huber, alpha_Q, CR, CC)
-    delta_results.append({'delta': delta, **m})
-    print(f"  delta={delta}: MAE={m['MAE']:,.0f}, RMSE={m['RMSE']:,.0f}, R2={m['R2']:.4f}")
+    m = compute_blend_metrics(fold_preds_candidate, alpha_Q, CR, CC)
+    score = composite_score(m, mae_b, rmse_b, r2_b)
+    objective_results.append({'label': candidate['label'], 'params': params_trial, 'score': score, **m})
+    print(f"  {candidate['label']}: MAE={m['MAE']:,.0f}, RMSE={m['RMSE']:,.0f}, "
+          f"R2={m['R2']:.4f}, composite={score:.4f}")
 
-best_delta_result = min(delta_results, key=lambda x: x['MAE'])
-best_delta = best_delta_result['delta']
-print(f"\n  Best delta (MAE): {best_delta} -> "
-      f"MAE={best_delta_result['MAE']:,.0f}, "
-      f"RMSE={best_delta_result['RMSE']:,.0f}, R2={best_delta_result['R2']:.4f}")
+best_objective_result = min(objective_results, key=lambda x: x['score'])
+SELECTED_LGB_LABEL = best_objective_result['label']
+print(f"\n  Best objective (composite): {SELECTED_LGB_LABEL} -> "
+      f"MAE={best_objective_result['MAE']:,.0f}, "
+      f"RMSE={best_objective_result['RMSE']:,.0f}, "
+      f"R2={best_objective_result['R2']:.4f}, composite={best_objective_result['score']:.4f}")
 
-LGB_PARAMS = LGB_PARAMS_HUBER.copy()
-LGB_PARAMS['alpha'] = best_delta
-print(f"  LGB_PARAMS switched to Huber (alpha={best_delta})")
+LGB_PARAMS = best_objective_result['params'].copy()
+print(f"  LGB_PARAMS switched to {SELECTED_LGB_LABEL}")
 
 # --------------------------------------------------------------------------
 # IX.2: NNLS Ensemble Weights across LGB weight schemes
@@ -840,18 +849,6 @@ w_nnls_cog_norm = w_nnls_cog / w_nnls_cog.sum()
 print(f"\n  NNLS Revenue weights ({WEIGHT_SCHEMES}): {w_nnls_rev_norm.round(3).tolist()}")
 print(f"  NNLS COGS weights  ({WEIGHT_SCHEMES}): {w_nnls_cog_norm.round(3).tolist()}")
 
-# Compute NNLS blended predictions for test set
-def nnls_blend_test(scheme_weights_norm, target):
-    blended = np.zeros(len(test_dates))
-    for i, scheme in enumerate(WEIGHT_SCHEMES):
-        blended += scheme_weights_norm[i] * lgb_base_preds[scheme][target]
-    return blended
-
-p_lgb_nnls_rev_test = nnls_blend_test(w_nnls_rev_norm, 'rev')
-p_lgb_nnls_cog_test = nnls_blend_test(w_nnls_cog_norm, 'cog')
-print(f"\n  NNLS blended Revenue (test): mean={p_lgb_nnls_rev_test.mean():,.0f}")
-print(f"  NNLS blended COGS  (test): mean={p_lgb_nnls_cog_test.mean():,.0f}")
-
 # Also compute NNLS on Fold A to compare MAE
 p_lgb_nnls_rev_folda = A_rev @ w_nnls_rev_norm
 p_lgb_nnls_cog_folda = A_cog @ w_nnls_cog_norm
@@ -869,21 +866,74 @@ print(f"  NNLS blend MAE Fold A — Rev: {mae_nnls_rev:,.0f}, COGS: {mae_nnls_co
 use_nnls = (mae_nnls_rev + mae_nnls_cog) < (mae_high_rev + mae_high_cog)
 if use_nnls:
     print("  -> Using NNLS blended LGB (better on Fold A)")
-    p_lgb_rev_final = p_lgb_nnls_rev_test
-    p_lgb_cog_final = p_lgb_nnls_cog_test
+    p_lgb_rev_folda = p_lgb_nnls_rev_folda
+    p_lgb_cog_folda = p_lgb_nnls_cog_folda
     LGB_BLEND_MODE = 'nnls'
 else:
     print("  -> Keeping high_era single scheme (better on Fold A)")
-    p_lgb_rev_final = p_lgb_rev_test
-    p_lgb_cog_final = p_lgb_cog_test
+    p_lgb_rev_folda = nnls_pred_sets['high_era']['rev']
+    p_lgb_cog_folda = nnls_pred_sets['high_era']['cog']
     LGB_BLEND_MODE = 'high_era'
+
+# --------------------------------------------------------------------------
+# Rebuild Fold A bundle after the selected LightGBM objective is known.
+# --------------------------------------------------------------------------
+print("\n--- Rebuilding Fold A bundle with selected objective ---")
+
+spec_r_selected = np.zeros(n_val_a)
+spec_c_selected = np.zeros(n_val_a)
+for tq in [1, 2, 3, 4]:
+    tq_idx = np.where(Q_va_a == tq)[0]
+    if len(tq_idx) == 0:
+        continue
+    w_r = get_specialist_weights(pd.Series(fold_train_dates_a), tq, w_tr_a)
+    w_c = get_specialist_weights(pd.Series(fold_train_dates_a), tq, w_tr_a)
+    lgb_sq_r = train_lgb_two_stage(feat_tr_a, np.log(y_tr_r_a), w_r)
+    lgb_sq_c = train_lgb_two_stage(feat_tr_a, np.log(y_tr_c_a), w_c)
+    spec_r_selected[tq_idx] = np.exp(lgb_sq_r.predict(X_va_a[tq_idx]))
+    spec_c_selected[tq_idx] = np.exp(lgb_sq_c.predict(X_va_a[tq_idx]))
+
+fold_preds = {
+    'ridge_rev': fold_preds['ridge_rev'], 'ridge_cog': fold_preds['ridge_cog'],
+    'prophet_rev': fold_preds['prophet_rev'], 'prophet_cog': fold_preds['prophet_cog'],
+    'lgb_rev': p_lgb_rev_folda, 'lgb_cog': p_lgb_cog_folda,
+    'spec_rev': spec_r_selected, 'spec_cog': spec_c_selected,
+}
+
+# Retune alpha_Q after objective and NNLS/high_era choice are locked.
+print("\n--- Retuning alpha_Q after objective selection ---")
+alpha_Q = np.array(best_alpha_Q, dtype=float)
+base_metrics = compute_blend_metrics(fold_preds, alpha_Q, CR, CC)
+mae_b = base_metrics['MAE']; rmse_b = base_metrics['RMSE']; r2_b = base_metrics['R2']
+base_score = composite_score(base_metrics, mae_b, rmse_b, r2_b)
+for _pass in range(3):
+    improved = False
+    for tq_idx in range(4):
+        best_a = alpha_Q[tq_idx]
+        for a_candidate in ALPHA_Q_BOUNDS:
+            trial = alpha_Q.copy()
+            trial[tq_idx] = a_candidate
+            m = compute_blend_metrics(fold_preds, trial, CR, CC)
+            score = composite_score(m, mae_b, rmse_b, r2_b)
+            if score < base_score:
+                best_a = a_candidate
+                base_score = score
+                base_metrics = m
+                improved = True
+        alpha_Q[tq_idx] = best_a
+    print(f"  Pass {_pass + 1}: alpha_Q = {alpha_Q.tolist()}, "
+          f"MAE={base_metrics['MAE']:,.0f}, RMSE={base_metrics['RMSE']:,.0f}, "
+          f"R2={base_metrics['R2']:.4f}, composite={base_score:.4f}")
+    if not improved:
+        break
+best_alpha_Q = alpha_Q.tolist()
 
 # --------------------------------------------------------------------------
 # CR/CC CALIBRATION SWEEP — retune on composite score after Huber switch
 # --------------------------------------------------------------------------
 print("\n--- CR/CC Calibration Sweep (Composite Score, Fold A) ---")
-CR_CANDIDATES = np.linspace(1.10, 1.40, 16)
-CC_CANDIDATES = np.linspace(1.15, 1.45, 16)
+CR_CANDIDATES = np.linspace(1.00, 1.25, 11)
+CC_CANDIDATES = np.linspace(1.00, 1.30, 13)
 
 best_cal_score = float('inf')
 best_cr, best_cc = CR, CC
@@ -898,6 +948,67 @@ print(f"  Previous CR={CR:.3f}, CC={CC:.3f}")
 print(f"  Best CR={best_cr:.3f}, CC={best_cc:.3f}, composite={best_cal_score:.4f}")
 print(f"  Delta vs previous: CR {CR:.3f} -> {best_cr:.3f}, CC {CC:.3f} -> {best_cc:.3f}")
 CR, CC = best_cr, best_cc
+
+# --------------------------------------------------------------------------
+# Final full-data LGB retrain with selected objective before submission.
+# --------------------------------------------------------------------------
+print("\n--- Final LGB full-data retrain with selected objective ---")
+lgb_base_preds = {}
+for scheme in WEIGHT_SCHEMES:
+    w_scheme = get_sample_weights(sales['Date'], scheme=scheme)
+    print(f"  [{scheme}] Final LGB Revenue ({SELECTED_LGB_LABEL})...")
+    booster_r = train_lgb_two_stage(feat_train_lgb, y_rev_log_all, w_scheme)
+    print(f"  [{scheme}] Final LGB COGS ({SELECTED_LGB_LABEL})...")
+    booster_c = train_lgb_two_stage(feat_train_lgb, y_cog_log_all, w_scheme)
+    lgb_base_preds[scheme] = {
+        'rev': np.exp(booster_r.predict(X_test)),
+        'cog': np.exp(booster_c.predict(X_test)),
+    }
+    np.savez(CACHE_DIR + f'lgb_base_{scheme}.npz',
+             p_lgb_rev=lgb_base_preds[scheme]['rev'],
+             p_lgb_cog=lgb_base_preds[scheme]['cog'],
+             objective=SELECTED_LGB_LABEL)
+
+def nnls_blend_test(scheme_weights_norm, target):
+    blended = np.zeros(len(test_dates))
+    for i, scheme in enumerate(WEIGHT_SCHEMES):
+        blended += scheme_weights_norm[i] * lgb_base_preds[scheme][target]
+    return blended
+
+p_lgb_nnls_rev_test = nnls_blend_test(w_nnls_rev_norm, 'rev')
+p_lgb_nnls_cog_test = nnls_blend_test(w_nnls_cog_norm, 'cog')
+if LGB_BLEND_MODE == 'nnls':
+    p_lgb_rev_final = p_lgb_nnls_rev_test
+    p_lgb_cog_final = p_lgb_nnls_cog_test
+else:
+    p_lgb_rev_final = lgb_base_preds['high_era']['rev']
+    p_lgb_cog_final = lgb_base_preds['high_era']['cog']
+
+np.savez(CACHE_DIR + 'lgb_base_test.npz',
+         p_lgb_rev=p_lgb_rev_final, p_lgb_cog=p_lgb_cog_final,
+         objective=SELECTED_LGB_LABEL, blend_mode=LGB_BLEND_MODE)
+
+print("\n--- Final Q-specialist retrain with selected objective ---")
+specialist_preds = {}
+for target_q in [1, 2, 3, 4]:
+    for target_var, y_log_arr, var_name in [
+        ('Revenue', y_rev_log_all, 'rev'),
+        ('COGS', y_cog_log_all, 'cog')
+    ]:
+        spec_weights = get_specialist_weights(pd.Series(all_dates.values), target_q, train_weights, qboost=QBOOST)
+        booster = train_lgb_two_stage(feat_train_lgb, y_log_arr, spec_weights)
+        specialist_preds[f'Q{target_q}_{var_name}'] = np.exp(booster.predict(X_test))
+
+spec_rev_composed = np.zeros(len(test_dates))
+spec_cog_composed = np.zeros(len(test_dates))
+for q in [1, 2, 3, 4]:
+    mask = Q_test == q
+    spec_rev_composed[mask] = specialist_preds[f'Q{q}_rev'][mask]
+    spec_cog_composed[mask] = specialist_preds[f'Q{q}_cog'][mask]
+
+np.savez(CACHE_DIR + 'specialist_composed.npz',
+         spec_rev_composed=spec_rev_composed, spec_cog_composed=spec_cog_composed,
+         objective=SELECTED_LGB_LABEL)
 
 # --------------------------------------------------------------------------
 # Layer 1: Per-Quarter Blend (IX.1)
@@ -1006,9 +1117,9 @@ def compute_extended_ensemble_cv(fold_cfg, alpha_Q, cr, cc, lgb_blend_mode='high
         build_promo_regressors(fold_val_dates), on='ds', how='left')
     p_prophet_c = np.exp(m_c.predict(vdf_c)['yhat'].values)
 
-    # LGB base (Fold A NNLS weights if available, else high_era)
+    # LGB base. If NNLS was selected on Fold A, reuse those locked Fold A
+    # weights here instead of refitting NNLS on this validation fold.
     if lgb_blend_mode == 'nnls':
-        # Re-train all schemes on this fold for NNLS
         A_r = np.column_stack([
             np.exp(train_lgb_two_stage(
                 feat_tr, np.log(y_tr_r),
@@ -1021,12 +1132,8 @@ def compute_extended_ensemble_cv(fold_cfg, alpha_Q, cr, cc, lgb_blend_mode='high
                 get_sample_weights(fold_train_dates, scheme=s)
             ).predict(X_va)) for s in WEIGHT_SCHEMES
         ])
-        w_r, _ = nnls(A_r, y_va_r)
-        w_c, _ = nnls(A_c, y_va_c)
-        w_r_norm = w_r / w_r.sum()
-        w_c_norm = w_c / w_c.sum()
-        p_lgb_r = A_r @ w_r_norm
-        p_lgb_c = A_c @ w_c_norm
+        p_lgb_r = A_r @ w_nnls_rev_norm
+        p_lgb_c = A_c @ w_nnls_cog_norm
     else:
         lgb_r = train_lgb_two_stage(feat_tr, np.log(y_tr_r), w_tr)
         p_lgb_r = np.exp(lgb_r.predict(X_va))
@@ -1070,10 +1177,12 @@ def compute_extended_ensemble_cv(fold_cfg, alpha_Q, cr, cc, lgb_blend_mode='high
     sst_c = np.sum((y_va_c - y_va_c.mean())**2)
     r2_r = 1 - sse_r / sst_r
     r2_c = 1 - sse_c / sst_c
+    rmse_total = np.sqrt(rmse_r**2 + rmse_c**2)
+    r2_overall = 1 - (sse_r + sse_c) / (sst_r + sst_c)
     return {
         'MAE_Rev': mae_r, 'MAE_COG': mae_c, 'MAE_Total': mae_r + mae_c,
-        'RMSE_Rev': rmse_r, 'RMSE_COG': rmse_c,
-        'R2_Rev': r2_r, 'R2_COG': r2_c,
+        'RMSE_Rev': rmse_r, 'RMSE_COG': rmse_c, 'RMSE_Total': rmse_total,
+        'R2_Rev': r2_r, 'R2_COG': r2_c, 'R2_Overall': r2_overall,
     }
 
 print(f"\n  Using alpha_Q = {best_alpha_Q}")
@@ -1130,7 +1239,64 @@ submission = pd.DataFrame({
 })
 submission.to_csv(OUTPUT_DIR + 'submission.csv', index=False)
 
+import json
+margin_by_quarter = {}
+for q in [1, 2, 3, 4]:
+    m_q = margin[Q_test == q]
+    margin_by_quarter[f'Q{q}'] = {
+        'mean': float(m_q.mean()),
+        'median': float(np.median(m_q)),
+    }
+
+run_summary = {
+    'public_mae_guardrail': 883131.92017,
+    'feature_count': int(len(feature_cols)),
+    'selected_lgb_objective': SELECTED_LGB_LABEL,
+    'lgb_blend_mode': LGB_BLEND_MODE,
+    'weight_schemes': WEIGHT_SCHEMES,
+    'nnls_revenue_weights': [float(x) for x in w_nnls_rev_norm],
+    'nnls_cogs_weights': [float(x) for x in w_nnls_cog_norm],
+    'alpha_Q': [float(x) for x in best_alpha_Q],
+    'CR': float(CR),
+    'CC': float(CC),
+    'objective_search': [
+        {
+            'label': r['label'],
+            'score': float(r['score']),
+            'MAE_Total': float(r['MAE']),
+            'RMSE_Total': float(r['RMSE']),
+            'R2_Overall': float(r['R2']),
+        }
+        for r in objective_results
+    ],
+    'cv_metrics': {
+        'A': {k: float(v) for k, v in result_a.items()},
+        'B': {k: float(v) for k, v in result_b.items()},
+        'C': {k: float(v) for k, v in result_c.items()},
+    },
+    'margin': {
+        'mean': float(margin.mean()),
+        'median': float(np.median(margin)),
+        'min': float(margin.min()),
+        'max': float(margin.max()),
+        'flagged_outside_0.70_1.15': int(flagged.sum()),
+        'quarters': margin_by_quarter,
+    },
+    'submission': {
+        'rows': int(len(submission)),
+        'date_min': str(submission['Date'].min()),
+        'date_max': str(submission['Date'].max()),
+        'total_revenue': float(final_rev.sum()),
+        'total_cogs': float(final_cog.sum()),
+        'avg_daily_revenue': float(final_rev.mean()),
+        'avg_daily_cogs': float(final_cog.mean()),
+    },
+}
+with open(OUTPUT_DIR + 'run_summary.json', 'w') as f:
+    json.dump(run_summary, f, indent=2)
+
 print(f"Submission saved: {OUTPUT_DIR}submission.csv")
+print(f"Run summary saved: {OUTPUT_DIR}run_summary.json")
 print(f"Shape: {submission.shape}")
 print(f"\nFirst 10 rows:")
 print(submission.head(10).to_string(index=False))
@@ -1161,3 +1327,122 @@ print(f"Total COGS predicted: {final_cog.sum():,.0f}")
 print(f"Avg daily Revenue: {final_rev.mean():,.0f}")
 print(f"Avg daily COGS: {final_cog.mean():,.0f}")
 print(f"\nDone!")
+
+# ============================================================
+# STEP 13: SHAP EXPLAINABILITY
+# ============================================================
+print("\n" + "=" * 60)
+print("STEP 13: SHAP Explainability")
+print("=" * 60)
+import shap
+import matplotlib.pyplot as plt
+
+w_high_era = get_sample_weights(sales['Date'], scheme='high_era')
+lgb_for_shap_r = train_lgb_two_stage(feat_train_lgb, y_rev_log_all, w_high_era)
+lgb_for_shap_c = train_lgb_two_stage(feat_train_lgb, y_cog_log_all, w_high_era)
+
+X_train_np = feat_train[feature_cols].values
+n_sample = min(500, len(X_train_np))
+idx_sample = np.random.RandomState(42).choice(len(X_train_np), n_sample, replace=False)
+X_sample = X_train_np[idx_sample]
+
+# LightGBM SHAP
+explainer_r = shap.TreeExplainer(lgb_for_shap_r)
+explainer_c = shap.TreeExplainer(lgb_for_shap_c)
+print(f"Computing SHAP for {n_sample} sampled training points...")
+shap_values_r = explainer_r.shap_values(X_sample)
+shap_values_c = explainer_c.shap_values(X_sample)
+
+np.savez(CACHE_DIR + 'shap_values.npz',
+         shap_r=shap_values_r, shap_c=shap_values_c,
+         X_sample=X_sample, idx_sample=idx_sample)
+print("SHAP values cached.")
+
+# Summary plots
+fig, ax = plt.subplots(figsize=(10, 8))
+shap.summary_plot(shap_values_r, X_sample, feature_names=feature_cols,
+                   show=False, max_display=15)
+plt.title("SHAP Summary — Revenue (LightGBM, Huber)", fontsize=12)
+plt.tight_layout()
+plt.savefig(OUTPUT_DIR + 'shap_summary_revenue.png', dpi=150, bbox_inches='tight')
+plt.close()
+print("Saved: shap_summary_revenue.png")
+
+fig, ax = plt.subplots(figsize=(10, 8))
+shap.summary_plot(shap_values_c, X_sample, feature_names=feature_cols,
+                   show=False, max_display=15)
+plt.title("SHAP Summary — COGS (LightGBM, Huber)", fontsize=12)
+plt.tight_layout()
+plt.savefig(OUTPUT_DIR + 'shap_summary_cogs.png', dpi=150, bbox_inches='tight')
+plt.close()
+print("Saved: shap_summary_cogs.png")
+
+# Ridge SHAP
+ridge_r_m, ridge_r_s = train_ridge(X_train_np, y_rev_log_all)
+ridge_c_m, ridge_c_s = train_ridge(X_train_np, y_cog_log_all)
+ridge_explainer_r = shap.LinearExplainer(ridge_r_m, X_train_np[idx_sample])
+ridge_shap_r = ridge_explainer_r.shap_values(X_sample)
+ridge_explainer_c = shap.LinearExplainer(ridge_c_m, X_train_np[idx_sample])
+ridge_shap_c = ridge_explainer_c.shap_values(X_sample)
+
+fig, ax = plt.subplots(figsize=(10, 8))
+shap.summary_plot(ridge_shap_r, X_sample, feature_names=feature_cols,
+                  show=False, max_display=15)
+plt.title("SHAP Summary — Revenue (Ridge)", fontsize=12)
+plt.tight_layout()
+plt.savefig(OUTPUT_DIR + 'shap_summary_revenue_ridge.png', dpi=150, bbox_inches='tight')
+plt.close()
+print("Saved: shap_summary_revenue_ridge.png")
+
+# Dependence plots (top 6 features by mean |SHAP|)
+mean_abs_shap_r = np.abs(shap_values_r).mean(axis=0)
+top_indices = np.argsort(mean_abs_shap_r)[-6:][::-1]
+for idx in top_indices:
+    feat_name = feature_cols[idx]
+    safe_name = feat_name.replace('/', '_').replace(' ', '_')
+
+    fig, ax = plt.subplots(figsize=(8, 5))
+    shap.dependence_plot(idx, shap_values_r, X_sample,
+                        feature_names=feature_cols,
+                        interaction_index='auto', show=False, ax=ax)
+    ax.set_title(f"SHAP Dependence — {feat_name} (Revenue)", fontsize=11)
+    plt.tight_layout()
+    plt.savefig(f"{OUTPUT_DIR}shap_dependence_rev_{safe_name}.png", dpi=150, bbox_inches='tight')
+    plt.close()
+
+    fig, ax = plt.subplots(figsize=(8, 5))
+    shap.dependence_plot(idx, shap_values_c, X_sample,
+                        feature_names=feature_cols,
+                        interaction_index='auto', show=False, ax=ax)
+    ax.set_title(f"SHAP Dependence — {feat_name} (COGS)", fontsize=11)
+    plt.tight_layout()
+    plt.savefig(f"{OUTPUT_DIR}shap_dependence_cogs_{safe_name}.png", dpi=150, bbox_inches='tight')
+    plt.close()
+    print(f"Saved: shap_dependence_rev_{safe_name}.png, shap_dependence_cogs_{safe_name}.png")
+
+# Bar plots
+fig, ax = plt.subplots(figsize=(10, 6))
+shap.bar_plot(shap_values_r.mean(axis=0), feature_names=feature_cols,
+              max_display=15, show=False)
+plt.title("Mean |SHAP| — Revenue (LightGBM)", fontsize=12)
+plt.tight_layout()
+plt.savefig(OUTPUT_DIR + 'shap_bar_revenue.png', dpi=150, bbox_inches='tight')
+plt.close()
+print("Saved: shap_bar_revenue.png")
+
+fig, ax = plt.subplots(figsize=(10, 6))
+shap.bar_plot(shap_values_c.mean(axis=0), feature_names=feature_cols,
+              max_display=15, show=False)
+plt.title("Mean |SHAP| — COGS (LightGBM)", fontsize=12)
+plt.tight_layout()
+plt.savefig(OUTPUT_DIR + 'shap_bar_cogs.png', dpi=150, bbox_inches='tight')
+plt.close()
+print("Saved: shap_bar_cogs.png")
+
+# Top features table
+feat_imp_r = pd.Series(mean_abs_shap_r, index=feature_cols).sort_values(ascending=False)
+feat_imp_c = pd.Series(np.abs(shap_values_c).mean(axis=0), index=feature_cols).sort_values(ascending=False)
+print("\nTop 10 — LGB Revenue:", feat_imp_r.head(10).to_dict())
+print("Top 10 — LGB COGS:", feat_imp_c.head(10).to_dict())
+
+print(f"\nSHAP complete. Plots saved to {OUTPUT_DIR}")
