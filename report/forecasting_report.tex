@@ -1,0 +1,556 @@
+\documentclass{article}
+\usepackage[final]{neurips_2025}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\graphicspath{{../}{./}}
+\usepackage{float}
+\usepackage{subcaption}
+\usepackage{url}
+\usepackage{array}
+
+\newcommand{\dashnote}[3]{\footnote{\textit{Dashboard evidence:} #1 is reproduced in Appendix C, Figure~\ref{#2}; cited panels: #3.}}
+\newcommand{\pipenote}{\footnote{\textit{Forecasting appendix map:} the end-to-end model pipeline is reproduced in Appendix A, Figure~\ref{fig:pipeline-diagram}; the full feature list is in Appendix B, Table~\ref{tab:features}; selected LightGBM settings are in Appendix E, Table~\ref{tab:lgb-hyperparams}.}}
+
+% ----------------------------------------------------------------------
+%  TITLE
+% ----------------------------------------------------------------------
+\title{VinCast: Multi-Model Layered Ensemble for Daily Revenue and COGS Forecasting}
+
+\author{%
+  Nguyen Tran Hoang Hieu\thanks{Ho Chi Minh University of Science (HCMUT)} \And
+  Tran Minh Thien\thanks{University of Information Technology (UIT)} \And
+  Nguyen Dang Khoa\thanks{University of Information Technology (UIT)} \And
+  Nguyen Huu Duc\thanks{University of Economics Ho Chi Minh City (UEH)}
+}
+
+\makeatletter
+\providecommand{\@trackname}{}
+\makeatother
+
+\begin{document}
+\raggedbottom
+\maketitle
+\thispagestyle{plain}
+\setcounter{page}{1}
+
+% ----------------------------------------------------------------------
+%  ABSTRACT
+% ----------------------------------------------------------------------
+\begin{abstract}
+We combine business diagnostics and leakage-safe forecasting for a Vietnamese
+e-commerce fashion retailer.  The EDA identifies a connected deterioration
+system: discount-driven margin compression, Streetwear stockout against Outdoor
+overstock, conversion decline despite continuing traffic, customer-base
+narrowing, and refund leakage from product mismatch and fulfillment errors.  The
+forecasting model uses only future-known calendar, holiday, promotion,
+seasonality, and regime features in a Ridge--Prophet--LightGBM layered ensemble
+for daily Revenue and COGS.  Code placeholder:
+\url{https://github.com/your-org/your-repo}.
+\end{abstract}
+
+
+
+\section{Revenue and Profitability}
+\label{sec:eda}
+\paragraph{Descriptive.} The firm generated cumulative revenue of 16.43B against gross profit of 2.27B, implying a 13.80\% average gross margin and a negative 3.80\% revenue CAGR. Revenue followed three phases: expansion from 2012 to 2015, a 2016--2018 commercial peak with monthly revenue reaching 272M in June 2018, and a post-2019 contraction that bottomed at 44--48M in off-peak months before partial recovery in 2022. Margin volatility remained severe, with recurring negative-margin episodes near negative 40\%, while average revenue per session fell from about 250 units in 2013--2016 to 100 units by 2022.\dashnote{Dashboard D1: Revenue and Profitability}{fig:dashboard-d1}{D101--D104}
+
+\paragraph{Diagnostic.} The main mechanism is an endogenous discounting spiral: revenue weakened while volume was still being supported, indicating that demand was increasingly purchased through promotions rather than product desirability. Repeated discount cycles conditioned customers to wait, compressed margins, and weakened full-price conversion. COVID-19 intensified the decline but did not originate it, because deterioration persisted beyond the shock period. A third contributor is demand-quality dilution: stable top-of-funnel traffic no longer converted efficiently, especially when high-intent demand was constrained by stockouts and low-intent traffic required incentives.
+
+\paragraph{Predictive.} Without intervention, revenue erosion is likely to continue, leaving gross profit structurally misaligned with a cost base designed for a larger business. Deeper discounting would accelerate margin compression and could turn modest demand fluctuations into operating losses.
+
+\paragraph{Prescriptive.} The priority is a category-level gross margin floor that removes promotions failing a strict payback test. The firm should then rebalance traffic toward retargeting and higher-intent channels to rebuild monetisation per session. A curated fourth-quarter capsule should be attempted only after gross profit improvement is measurable.
+
+\section{Customer Segmentation}
+\paragraph{Descriptive.} Of 121,930 customers, only 48,684 remain active, or about 40\%, with churn at 28.88\%. Average monetary lifetime value is 161,523, but the CLV distribution is highly right-skewed: the median sits around 100,000--200,000 while the mean extends toward 400,000--500,000, driven by high-value customers reaching 3,400,000. RFM segments show a weak activation pipeline: Never Purchased is the largest cohort at about 34,000, followed by Lost at 26,000. Champions at 24,000 and Loyal Customers at 18,000 form the productive base, while 10,000 At Risk customers are the most urgent retention target.\dashnote{Dashboard D2: Customer Segmentation}{fig:dashboard-d2}{D201--D204}
+
+\paragraph{Diagnostic.} The customer engine fails between acquisition, activation, and repeat purchase. Never Purchased customers include both low-quality leads and prospects blocked by stockouts, payment friction, or price barriers, so blanket activation would be inefficient. Champions are the financial load-bearing segment, representing roughly 20\% of customers and clustering at the highest average monetary value in the Recency \(\times\) Monetary view. Their disproportionate contribution makes retention more valuable than broad acquisition. The At Risk cohort is especially important because it is still recoverable before migration into Lost.
+
+\paragraph{Predictive.} If churn persists, the active base will continue shrinking and revenue dependence will concentrate further on Champions. The weak Potential Loyalists pipeline suggests that natural replacement of high-value customers is not functioning at scale.
+
+\paragraph{Prescriptive.} Sequence retention before activation. First, target At Risk customers with personalised re-engagement based on Streetwear history, using early access or loyalty benefits rather than discounting. Second, protect Champions through fulfillment accuracy monitoring and priority service. Third, activate Never Purchased customers only after retention systems improve, using basket-value conditional offers rather than blanket discounts.
+
+\section{Product and Inventory}
+\paragraph{Descriptive.} Revenue concentration has intensified: Streetwear rose from 75.3\% of revenue in 2012 to 83.8\% in 2022, while Outdoor declined from 21.9\% to 9.0\%. Inventory health is structurally poor, with healthy stock representing only a small share and the portfolio split between overstock and stockout conditions. Capital locked in overstock increased to roughly 400M, while all categories show declining sell-through, with Outdoor deteriorating most sharply from 0.25 to 0.1.\dashnote{Dashboard D3: Product and Inventory}{fig:dashboard-d3}{D301--D305}
+
+\paragraph{Diagnostic.} The issue is a procurement architecture failure, not a one-off forecasting miss. Outdoor generates only 9\% of revenue and has the weakest sell-through, yet stock on hand approaches 500,000 units, second only to Streetwear. This shows a push-based model disconnected from demand signals. Because sell-through also weakens across other categories, promotions are likely reinforcing the problem by training customers to delay purchases and weakening organic full-price demand.
+
+\paragraph{Predictive.} With 400M trapped in overstock, liquidation is the likely exit path, extending the margin crisis. Dependence on Streetwear creates additional portfolio risk because the firm lacks a buffer against trend rotation.
+
+\paragraph{Prescriptive.} Freeze Outdoor procurement and liquidate overstock to recover working capital, despite near-term margin damage. Use that liquidity to rebuild procurement around real-time SKU sell-through, especially in Streetwear. Before cutting Casual or GenZ, audit category margins; low revenue share should not automatically imply low profit contribution.
+
+\section{Marketing and Channel Effectiveness}
+\paragraph{Descriptive.} The firm processed 646,945 orders at a 26.4K AOV. Promotions account for 38.4\% of orders, with an average discount depth of 12.3\%. Promotional orders have lower AOV than non-promotional orders in every category, with the largest absolute gap in Streetwear. Direct, paid search, and email campaigns exceed average AOV, while organic search, social media, and referral underperform. The strongest warning signal is efficiency: bounce rate stays flat at 40--45\%, but conversion rate falls from 1.3--1.5\% in 2013 to 0.3--0.5\% by 2022.\dashnote{Dashboard D4: Marketing and Channel Effectiveness}{fig:dashboard-d4}{D401--D404}
+
+\paragraph{Diagnostic.} Conversion collapse with stable bounce rate suggests shoppers still browse but fail to transact. The most plausible driver is Streetwear stockout: high-intent visitors encounter unavailable SKUs and exit without purchase. Traffic-quality dilution and competitive price comparison may also contribute. Promotions are not necessarily revenue-negative, but the margin arithmetic is dangerous: a 12.3\% average discount against a 13.8\% gross margin leaves only about 1.5\% gross margin on promotional transactions, so almost four in ten orders contribute little to fixed-cost coverage. Email is the strongest positive signal because it combines above-average AOV with relatively efficient customer access.
+
+\paragraph{Predictive.} Continued conversion decline would make paid acquisition increasingly fragile and could turn marginal channels structurally loss-making. At the same time, weaker full-price conversion increases dependence on promotions, reducing pricing power and making margin erosion structural.
+
+\paragraph{Prescriptive.} Do not eliminate promotions immediately; test true incrementality through controlled A/B experiments by category, starting with Streetwear. Replace blanket discounts with minimum-spend thresholds and bundles. Reallocate budget toward email, but only after an attribution audit confirms that organic search and social media are not undervalued discovery channels.
+
+\section{Service and Operational Quality}
+\paragraph{Descriptive.} A 67.3\% stockout rate coexists with a 96.1\% fill rate. Average delivery is 6.0 days against a five-day target, leaving on-time delivery at 66.7\%. Product ratings remain almost flat across delivery-speed tiers, while refund costs total about 510M: 180.4M from product/customer preference, 176.7M from wrong items, 103.6M from damaged items, and 49.9M from delayed delivery.\dashnote{Dashboard D5: Service and Operational Quality}{fig:dashboard-d5}{D501--D504}
+
+\paragraph{Diagnostic.} The stockout-fill rate contradiction is a measurement-level issue: fill rate measures dispatch success on placed orders, while stockout rate measures SKU unavailability. Thus, operations fulfill the limited set of available products well, but catalogue breadth is failing. This links back to Outdoor overstock crowding capacity while Streetwear cycles into stockout. Ratings do not vary meaningfully by delivery tier, suggesting customers rate the product more than the service encounter. Refund composition is more actionable: product/customer preference indicates demand mismatch, while wrong and damaged items together represent about 280M in controllable operational cost. Uniform regional delivery profiles also suggest a centralised distribution model with no proximity advantage and a capacity ceiling.
+
+\paragraph{Predictive.} As revenue contracts, refund costs will absorb a larger share of gross profit even if return volume is stable. Warehouse accuracy can improve quickly, but product-market-fit problems require longer development cycles, delaying full recovery.
+
+\paragraph{Prescriptive.} First, implement barcode-verified pick-and-pack with dual scan confirmation at dispatch, targeting the 176.7M wrong-item cost base. Second, use small-batch pre-launch tests before full procurement to reduce preference-driven returns. Delivery-speed investment should be deprioritised because ratings and refund rates show little sensitivity to transit time.
+
+\section{Conclusion}
+The dashboards describe one connected failure system rather than five separate problems. Discount dependence compresses margin and weakens full-price conversion; push-based procurement locks capital in Outdoor while creating Streetwear stockouts; stockouts suppress conversion; and refund leakage consumes gross profit that is already thin. The Champions cohort is the revenue anchor, but it is exposed to the same stockouts, fulfillment errors, and product mismatch that can move customers into At Risk.
+
+Recovery should therefore be sequenced, not scattered. The first wave should free capital and restore margin discipline through Outdoor liquidation and a gross margin floor. The second wave should protect revenue quality through At Risk retention, Champions service insulation, warehouse accuracy, and demand-signal procurement. Without this sequencing, the firm risks funding visible operational fixes while the structural profitability problem continues.
+
+
+% ----------------------------------------------------------------------
+%  2  FORECASTING PIPELINE
+% ----------------------------------------------------------------------
+\section{Forecasting Pipeline}
+\label{sec:pipeline}
+
+The forecast predicts daily \texttt{Revenue} and \texttt{COGS} for 548 future
+dates from 3,833 historical observations.  To avoid hidden-horizon leakage, the
+model excludes lagged targets, rolling targets, future inventory, and future web
+traffic.  The production matrix contains 81 deterministic features: calendar
+parts, end-of-month position, Fourier seasonality, Vietnamese holidays, Tet
+distance windows, repeatable promotion windows, regime flags, and the Q3
+\texttt{urban\_blowout} odd-year indicator.\pipenote
+
+The submitted model is a layered Ridge--Prophet--LightGBM ensemble.  Ridge
+stabilizes Fourier seasonality, Prophet supplies an independent trend/seasonal
+decomposition, and LightGBM models nonlinear calendar and promotion interactions
+under three era-weighting schemes.  Quarter-specialist LightGBM models receive a
+2$\times$ own-quarter weight and are blended by the test-date quarter.  Fold A
+(train through 2021, validate 2022) locks the final settings: squared-error
+\texttt{regression} objective, NNLS over the three LightGBM schemes,
+$\alpha_Q=(0.7,0.3,0.3,0.3)$, fixed family weights $(0.10,0.10,0.80)$, and
+calibration $CR=CC=1.075$.
+
+\begin{table}[H]
+  \caption{Locked configuration and validation summary.  MAE/RMSE are totals
+  across Revenue and COGS.}
+  \label{tab:pipeline-summary}
+  \centering
+  \small
+  \begin{tabular}{ll}
+    \toprule
+    \textbf{Item} & \textbf{Value} \\
+    \midrule
+    LGB objective / blend & \texttt{regression} / \texttt{nnls} \\
+    NNLS Rev / COGS weights & $(0.175,0.825,0.000)$ / $(0.249,0.637,0.113)$ \\
+    $\alpha_Q$ / calibration & $(0.7,0.3,0.3,0.3)$ / $CR=CC=1.075$ \\
+    Fold A total MAE / RMSE / $R^2$ & 1.007M / 0.980M / 0.805 \\
+    Fold C total MAE / RMSE / $R^2$ & 1.076M / 1.045M / 0.781 \\
+    Submission mean Rev / COGS & 3.519M / 3.119M per day \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+% ----------------------------------------------------------------------
+%  REFERENCES
+% ----------------------------------------------------------------------
+\newpage
+\section*{References}
+\small
+
+[1] Datathon 2026.  VinDatathon 2026 --- The Gridbreaker.  VinTelligence and
+VinUniversity Data Science \& AI Club, 2026.
+
+[2] G. Ke, Q. Meng, T. Finley, T. Wang, W. Chen, W. Ma, Q. Ye, and T.-Y. Liu.
+LightGBM: A highly efficient gradient boosting decision tree.  \emph{Advances in
+Neural Information Processing Systems}, 30, 2017.
+
+[3] S. J. Taylor and B. Letham.  Forecasting at scale.  \emph{The American
+Statistician}, 72(1):37--45, 2018.
+
+[4] C. M. Bishop.  \emph{Pattern Recognition and Machine Learning}.  Springer,
+2006.  (Ridge regression, Huber loss, NNLS.)
+
+[5] S. M. Lundberg and S.-I. Lee.  A unified approach to interpreting model
+predictions.  \emph{Advances in Neural Information Processing Systems}, 30, 2017.
+
+[6] Python Package Index.  shap -- SHAP (SHapley Additive exPlanations).
+\url{https://pypi.org/project/shap/}, 2026.
+
+[7] Datathon 2026 Task Description.  \emph{Section IX (Extensions) --- Adaptive
+Per-Quarter Blend Fractions and NNLS Multi-Scheme Ensemble}, 2026.
+
+% ----------------------------------------------------------------------
+%  APPENDIX
+% ----------------------------------------------------------------------
+\appendix
+\setcounter{secnumdepth}{0}
+
+% ================================================================
+\section{Appendix A: Pipeline Architecture Diagram}
+\label{app:pipeline-architecture}
+% ================================================================
+Figure~\ref{fig:pipeline-diagram} shows the complete end-to-end pipeline architecture.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.98\linewidth]{Figures/sales_forecasting_pipeline_paper_flowchart.png}
+  \caption{End-to-end Sales Forecasting Pipeline.  Fold A selects the
+    LightGBM objective, NNLS sample-weight blend, per-quarter specialist blend,
+    and calibration; the locked settings are then reused for Fold B/C reporting
+    and the final full-data retrain that produces \texttt{submission.csv}.}
+  \label{fig:pipeline-diagram}
+\end{figure}
+
+% ================================================================
+\section{Appendix B: Full Feature Table}
+% ================================================================
+Table~\ref{tab:features} lists all 81 engineered features by group.
+The production feature matrix contains only deterministic, future-known columns.
+
+\begin{table}[H]
+  \caption{Complete list of 81 calendar-only features by group.}
+  \label{tab:features}
+  \centering
+  \scriptsize
+  \begin{tabular}{>{\raggedright\arraybackslash}p{0.25\linewidth}>{\centering\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.58\linewidth}}
+    \toprule
+    \textbf{Group} & \textbf{Count} & \textbf{Feature Names} \\
+    \midrule
+    Calendar primitives    & 10 & year, month, day, dow, doy, quarter, is\_weekend,
+                              days\_to\_eom, days\_from\_som, dim \\
+    Edge-of-month          &  6 & is\_last1, is\_last2, is\_last3,
+                              is\_first1, is\_first2, is\_first3 \\
+    Trend + regime         &  5 & t\_days, t\_years, regime\_pre2019,
+                              regime\_2019, regime\_post2019 \\
+    Fourier annual (k=1..5) & 10 & sin\_y1..5, cos\_y1..5 \\
+    Fourier weekly (k=1..2)  &  4 & sin\_w1..2, cos\_w1..2 \\
+    Fourier monthly (k=1..2)&  4 & sin\_m1..2, cos\_m1..2 \\
+    Vietnamese holidays     & 11 & hol\_new\_year, hol\_womens\_day, hol\_reunification,
+                              hol\_labor\_day, hol\_national\_day, hol\_vn\_womens\_day,
+                              hol\_dd\_1111, hol\_dd\_1212, hol\_christmas\_eve,
+                              hol\_christmas, hol\_black\_friday \\
+    Tet (Lunar New Year)    &  6 & tet\_days\_diff, tet\_in\_7, tet\_in\_14,
+                              tet\_before\_7, tet\_after\_7, tet\_on \\
+    Promotion windows (6)  & 24 & promo\_\{name\}, promo\_\{name\}\_since,
+                              promo\_\{name\}\_until, promo\_\{name\}\_disc $\times$ 6 promos \\
+    Odd-year flag          &  1 & is\_odd\_year \\
+    \midrule
+    \textbf{Total}         & \textbf{81} & \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+% ================================================================
+\section{Appendix C: Dashboard Evidence for EDA}
+\label{app:dashboards}
+% ================================================================
+The main EDA section refers to the five Tableau dashboards below.  Each
+dashboard is included here so the report can cite the exact evidence behind the
+business diagnosis without consuming main-body pages.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{\detokenize{Figures/D1 Revenue & Profitability.jpg}}
+  \caption{Dashboard D1: Revenue and Profitability.  The dashboard supports the
+    revenue-regime diagnosis, gross-margin compression, and revenue-per-session
+    decline discussed in Section~\ref{sec:eda}.}
+  \label{fig:dashboard-d1}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{\detokenize{Figures/D2 Customer Segmentation.jpg}}
+  \caption{Dashboard D2: Customer Segmentation.  The dashboard supports the
+    active-customer, churn, CLV-skew, Champions, Loyal Customers, and at-risk
+    customer findings.}
+  \label{fig:dashboard-d2}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{\detokenize{Figures/D3 Product and Inventory.jpg}}
+  \caption{Dashboard D3: Product and Inventory.  The dashboard supports the
+    Streetwear concentration, Outdoor decline, stockout, overstock, and
+    sell-through diagnostics.}
+  \label{fig:dashboard-d3}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{\detokenize{Figures/D4 Marketing.jpg}}
+  \caption{Dashboard D4: Marketing and Channel Effectiveness.  The dashboard
+    supports the promotional dependency, discount depth, AOV gap, channel
+    quality, bounce-rate, and conversion-rate findings.}
+  \label{fig:dashboard-d4}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{\detokenize{Figures/D5 Service.jpg}}
+  \caption{Dashboard D5: Service and Operational Quality.  The dashboard
+    supports the fill-rate versus stockout interpretation, delivery performance,
+    refund-cost decomposition, and warehouse-accuracy recommendations.}
+  \label{fig:dashboard-d5}
+\end{figure}
+
+% ================================================================
+\section{Appendix D: SHAP Model Explainability}
+% ================================================================
+SHAP (SHapley Additive exPlanations) is used here as \emph{component-level}
+explainability.  The plots in \texttt{img/shap\_*} explain the fitted LightGBM
+calendar model and the Ridge baseline on sampled training rows; they should not
+be read as exact Shapley values for the complete submitted ensemble, because the
+final forecast also includes Prophet, quarter specialists, fixed cross-family
+blending, and multiplicative calibration.  The LightGBM SHAP values are still valid for
+checking whether the dominant nonlinear component learns reasonable drivers from
+the same leakage-safe feature matrix used by the forecast.
+
+% ----------------------------------------------------------------
+\subsection{Summary Plots: What Drives Predictions?}
+Summary plots show every training sample as a single dot, with the x-axis being the
+SHAP value (impact on model output) and the y-axis being features ranked by mean
+absolute SHAP value.  Color encodes the feature value: red = high, blue = low.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\linewidth]{img/shap_summary_revenue.png}
+  \caption{Component-level SHAP summary plot for the LightGBM Revenue model.
+    Regime, trend, and Fourier seasonality features dominate, which is consistent
+    with the EDA finding that level drift and repeatable annual structure explain
+    most daily revenue movement.}
+  \label{fig:shap-summary-rev}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\linewidth]{img/shap_summary_cogs.png}
+  \caption{Component-level SHAP summary plot for the LightGBM COGS model.  The
+    ranking mirrors Revenue, with additional sensitivity to calendar and
+    promotion features that affect cost-side seasonality and the Q3 margin
+    anomaly.}
+  \label{fig:shap-summary-cogs}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\linewidth]{img/shap_summary_revenue_ridge.png}
+  \caption{SHAP summary plot for the Ridge Revenue baseline.  Since Ridge is a
+    global linear model, the plot is used as a sanity check that the linear
+    baseline relies mainly on trend and Fourier seasonality rather than unstable
+    one-off indicators.}
+  \label{fig:shap-summary-rev-ridge}
+\end{figure}
+\clearpage
+
+% ----------------------------------------------------------------
+\subsection{Feature Importance: Which Features Matter Most?}
+The bar plots provide a compact global ranking of the LightGBM component's
+largest SHAP effects.  We use them only for explanatory ordering, not for
+measuring the exact contribution of the final calibrated ensemble.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{minipage}[t]{0.47\linewidth}
+    \centering
+    \includegraphics[width=1\linewidth]{img/shap_bar_revenue.png}
+    \captionof{figure}{Revenue: top LightGBM SHAP features}
+    \label{fig:shap-bar-rev}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.47\linewidth}
+    \centering
+    \includegraphics[width=1\linewidth]{img/shap_bar_cogs.png}
+    \captionof{figure}{COGS: top LightGBM SHAP features}
+    \label{fig:shap-bar-cogs}
+  \end{minipage}
+\end{figure}
+
+% ----------------------------------------------------------------
+\subsection{Dependence Plots: How Does Each Feature Affect Predictions?}
+Dependence plots show how SHAP values change as the feature value changes.  Each
+dot is one training sample; the rug plot on the bottom shows the feature value
+distribution.  A steep slope means the model is sensitive to that feature; a
+vertical scatter at any value indicates an interaction with another feature.
+
+Figure~\ref{fig:shap-dep-annual} shows the two most important features for both
+targets: the linear trend anchor and the first annual Fourier harmonic.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{minipage}[t]{0.47\linewidth}
+    \centering
+    \includegraphics[width=1\linewidth]{img/shap_dependence_rev_t_days.png}
+    \captionof{figure}{Revenue: \texttt{t\_days} (trend)}
+    \label{fig:dep-rev-tdays}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.47\linewidth}
+    \centering
+    \includegraphics[width=1\linewidth]{img/shap_dependence_cogs_t_days.png}
+    \captionof{figure}{COGS: \texttt{t\_days} (trend)}
+    \label{fig:dep-cogs-tdays}
+  \end{minipage}
+  \\[6pt]
+  \begin{minipage}[t]{0.47\linewidth}
+    \centering
+    \includegraphics[width=1\linewidth]{img/shap_dependence_rev_cos_y1.png}
+    \captionof{figure}{Revenue: \texttt{cos\_y1} (annual seasonality, k=1)}
+    \label{fig:dep-rev-cosy1}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.47\linewidth}
+    \centering
+    \includegraphics[width=1\linewidth]{img/shap_dependence_cogs_cos_y1.png}
+    \captionof{figure}{COGS: \texttt{cos\_y1} (annual seasonality, k=1)}
+    \label{fig:dep-cogs-cosy1}
+  \end{minipage}
+  \caption{Top feature dependence plots for Revenue (left) and COGS (right).
+    The trend and first annual Fourier harmonic show that the LightGBM component
+    is using long-run level drift and annual seasonality, rather than memorising
+    hidden future labels.}
+  \label{fig:shap-dep-annual}
+\end{figure}
+
+Figures~\ref{fig:shap-dep-calendar} and~\ref{fig:shap-dep-monthly-sine} show
+monthly and end-of-month positional features.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{minipage}[t]{0.47\linewidth}
+    \centering
+    \includegraphics[width=1\linewidth]{img/shap_dependence_rev_cos_m1.png}
+    \captionof{figure}{Revenue: \texttt{cos\_m1} (monthly seasonality)}
+    \label{fig:dep-rev-cosm1}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.47\linewidth}
+    \centering
+    \includegraphics[width=1\linewidth]{img/shap_dependence_cogs_cos_m1.png}
+    \captionof{figure}{COGS: \texttt{cos\_m1} (monthly seasonality)}
+    \label{fig:dep-cogs-cosm1}
+  \end{minipage}
+  \\[6pt]
+  \begin{minipage}[t]{0.47\linewidth}
+    \centering
+    \includegraphics[width=1\linewidth]{img/shap_dependence_rev_days_to_eom.png}
+    \captionof{figure}{Revenue: \texttt{days\_to\_eom} (end-of-month position)}
+    \label{fig:dep-rev-eom}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.47\linewidth}
+    \centering
+    \includegraphics[width=1\linewidth]{img/shap_dependence_cogs_days_to_eom.png}
+    \captionof{figure}{COGS: \texttt{days\_to\_eom}\\(end-of-month position)}
+    \label{fig:dep-cogs-eom}
+  \end{minipage}
+  \caption{Positional feature dependence plots.  The \texttt{cos\_m1} sinusoidal
+    pattern captures intra-month seasonality (payroll cycles).  The sharp increase
+    in SHAP values for \texttt{days\_to\_eom} $\to$ 0 (end of month) confirms
+    that days 28--31 are systematically higher in both Revenue and COGS.}
+  \label{fig:shap-dep-calendar}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{minipage}[t]{0.47\linewidth}
+    \centering
+    \includegraphics[width=1\linewidth]{img/shap_dependence_rev_sin_m1.png}
+    \captionof{figure}{Revenue: \texttt{sin\_m1} (monthly seasonality)}
+    \label{fig:dep-rev-sinm1}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.47\linewidth}
+    \centering
+    \includegraphics[width=1\linewidth]{img/shap_dependence_cogs_sin_m1.png}
+    \captionof{figure}{COGS: \texttt{sin\_m1} (monthly seasonality)}
+    \label{fig:dep-cogs-sinm1}
+  \end{minipage}
+  \caption{Monthly sine dependence plots.  Together with \texttt{cos\_m1}, the
+    first monthly Fourier pair lets the LightGBM component learn a smooth
+    within-month demand cycle without using lagged targets or future observed
+    sales.}
+  \label{fig:shap-dep-monthly-sine}
+\end{figure}
+
+Figure~\ref{fig:shap-dep-doy} shows day-of-year and day-of-month patterns.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{minipage}[t]{0.47\linewidth}
+    \centering
+    \includegraphics[width=1\linewidth]{img/shap_dependence_rev_doy.png}
+    \captionof{figure}{Revenue: \texttt{doy} (day of year)}
+    \label{fig:dep-rev-doy}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.47\linewidth}
+    \centering
+    \includegraphics[width=1\linewidth]{img/shap_dependence_cogs_doy.png}
+    \captionof{figure}{COGS: \texttt{doy} (day of year)}
+    \label{fig:dep-cogs-doy}
+  \end{minipage}
+  \\[6pt]
+  \begin{minipage}[t]{0.47\linewidth}
+    \centering
+    \includegraphics[width=1\linewidth]{img/shap_dependence_rev_day.png}
+    \captionof{figure}{Revenue: \texttt{day} (day of month)}
+    \label{fig:dep-rev-day}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.47\linewidth}
+    \centering
+    \includegraphics[width=1\linewidth]{img/shap_dependence_cogs_day.png}
+    \captionof{figure}{COGS: \texttt{day} (day of month)}
+    \label{fig:dep-cogs-day}
+  \end{minipage}
+  \caption{Day-of-year and day-of-month dependence plots.  The day-of-year plot
+    shows a clear annual cycle consistent with Tet (dip in Jan--Feb) and Q4 peak.
+    The day-of-month plot confirms the start-of-month and end-of-month spikes
+    observed in the EDA.}
+  \label{fig:shap-dep-doy}
+\end{figure}
+
+% ================================================================
+\section{Appendix E: Model Configuration}
+% ================================================================
+Table~\ref{tab:lgb-hyperparams} lists the selected LightGBM hyperparameters used
+for the corrected full-data retrain.  Huber is tested during Fold A objective
+selection, but the latest full pipeline run selects the squared-error
+\texttt{regression} objective before generating the final submission, so the
+submitted LightGBM base models and quarter specialists use that same locked
+objective.
+Table~\ref{tab:sample-weights} describes the three sample-weighting schemes.
+
+\begin{table}[H]
+  \caption{LightGBM hyperparameters for the corrected full-data retrain.}
+  \label{tab:lgb-hyperparams}
+  \centering
+  \small
+  \begin{tabular}{ll}
+    \toprule
+    \textbf{Parameter} & \textbf{Value} \\
+    \midrule
+    Objective           & \texttt{regression} \\
+    Metric              & MAE \\
+    Learning rate       & 0.03 \\
+    Num leaves          & 63 \\
+    Min data in leaf    & 30 \\
+    Feature fraction    & 0.85 \\
+    Bagging fraction    & 0.85 \\
+    Bagging frequency   & 5 \\
+    L2 regularization   & 1.0 \\
+    Seed                & 42 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[H]
+  \caption{Sample-weighting schemes for LightGBM diversity (Section~\ref{sec:pipeline}).}
+  \label{tab:sample-weights}
+  \centering
+  \small
+  \begin{tabular}{lll}
+    \toprule
+    \textbf{Scheme} & \textbf{High-weight period} & \textbf{Weight} \\
+    \midrule
+    \texttt{high\_era} & 2014 -- 2018 & 1.0 (peak era); 0.01 (all others) \\
+    \texttt{t1718}     & 2017 -- 2018 & 1.0 (target regime); 0.01 (all others) \\
+    \texttt{up\_HIGH}  & Ramp 2012 -- 2016 & 0.01 $\to$ 1.0 (linear ramp); 1.0 (2016+) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+
+\end{document}
