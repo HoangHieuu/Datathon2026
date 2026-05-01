@@ -63,3 +63,4 @@ tableau_data/
 *.tar.gz
 *.rar
 
+Figures/generate_corrected_pipeline_diagram.py
