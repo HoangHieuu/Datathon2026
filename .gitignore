@@ -62,3 +62,5 @@ tableau_data/
 *.zip
 *.tar.gz
 *.rar
+
+tableau_dashboard/
