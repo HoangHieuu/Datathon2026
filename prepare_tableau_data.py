@@ -3,18 +3,16 @@ prepare_tableau_data.py
 =======================
 Datathon 2026 — Data Preprocessing Pipeline for Tableau Dashboards
 
-This script reads all 15 raw CSV files from the dataset/ folder, applies
-14 enrichment/transformation steps, and writes 13 CSV files to
-tableau_data/ — ready to be connected directly in Tableau Desktop,
-Tableau Server, or Tableau Cloud.
+This script reads all 15 raw CSV files from the dataset/ folder, applies 14 enrichment/transformation steps, and writes 13 CSV files to
+tableau_data/ — ready to be connected directly in Tableau Desktop, Tableau Server, or Tableau Cloud.
 
 Each output file is a "tidy" fact or dimension table designed for
 self-service visualization without additional SQL joins.
 
 Output directory: tableau_data/
-Runtime: ~1–2 minutes on a modern laptop (total ~277 MB across 13 files)
+Runtime: ~1–2 minutes (total ~277 MB across 13 files)
 
-Author: Datathon 2026 Team
+Author: Vì ai đã bước đi mãi không về team
 """
 
 import pandas as pd
