@@ -63,6 +63,3 @@ tableau_data/
 *.tar.gz
 *.rar
 
-tableau_dashboard/
-*.twbx
-
